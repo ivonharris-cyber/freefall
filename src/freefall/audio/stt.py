@@ -8,6 +8,7 @@
   openai-compatible:<model> a local or self-hosted server; the key is optional
   deepseek:asr            DeepSeek /v1/tools/asr (one model, up to 120 s per request;
                           only when DeepSeek is the model, see cli.serve_notes)
+  minimax:asr-1.0         MiniMax /v1/speech_to_text (up to 500 s per request)
   parakeet:v3, canary:180m-flash, whisper:small, whisper:turbo
                           a speech model on this computer, no key (audio/local_speech.py)
   fake:<text>             returns fixed text (tests)
@@ -19,6 +20,7 @@ means the service detects it.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 import ipaddress
@@ -44,7 +46,7 @@ LOCAL_RATE = 16000  # what Whisper models take; resampling here keeps the server
 LOCAL_DEFAULT_MODEL = "whisper-1"  # whisper.cpp ignores the name; faster-whisper servers want a real one
 
 
-VENDOR_LABELS = {"openai": "OpenAI", "groq": "Groq", "deepseek": "DeepSeek", "gemini": "Gemini"}
+VENDOR_LABELS = {"openai": "OpenAI", "groq": "Groq", "deepseek": "DeepSeek", "gemini": "Gemini", "minimax": "MiniMax"}
 
 
 class MissingSTTKey(RuntimeError):
@@ -390,6 +392,67 @@ class DeepSeekTranscription:
         return (resp.json().get("text") or "").strip()
 
 
+MINIMAX_STT_MODEL = "asr-1.0"
+# https://platform.minimax.io/docs/api-reference/speech-to-text
+MINIMAX_LANGUAGES = frozenset("zh yue en ja ko th vi id ms fil ar tr fr de es it pt pl ru uk".split())
+
+# MiniMax allows two speech connections at a time. A partial transcript that was
+# just cancelled can still hold one when the final request arrives, so "busy"
+# is worth a short wait. Waits before the second, third and fourth try.
+MINIMAX_BUSY_WAITS_S = (0.4, 0.8, 1.6)
+
+
+class MiniMaxTranscription:
+    """The language is a request header, not a form field. A language MiniMax
+    does not list (te reo Maori, for one) is left out, so it detects one."""
+
+    MAX_SECONDS = 500.0  # MiniMax's per-request audio cap
+
+    def __init__(self, model: str, api_key: str | None, base_url: str, language: str = ""):
+        self.model = model
+        self.name = f"minimax:{model}"
+        self._key = api_key
+        self.base_url = base_url
+        primary = normalize_language(language).split("-")[0]
+        self.language = primary if primary in MINIMAX_LANGUAGES else ""
+        self.last_ms = 0.0
+
+    @property
+    def key_missing(self) -> bool:
+        return not self._key
+
+    def headers(self) -> dict[str, str]:
+        auth = {"authorization": f"Bearer {self._key}"}
+        return {**auth, "language": self.language} if self.language else auth
+
+    async def _post(self, wav: bytes) -> httpx.Response:
+        return await client(self.base_url).post(
+            f"{self.base_url}/speech_to_text",
+            headers=self.headers(),
+            data={"model": self.model, "response_format": "json"},
+            files={"file": ("audio.wav", wav, "audio/wav")},
+            timeout=httpx.Timeout(30.0),
+        )
+
+    async def transcribe(self, pcm: bytes, rate: int) -> str:
+        if self.key_missing:
+            raise MissingSTTKey(self.name)
+        if (seconds := pcm_seconds(pcm, rate)) > self.MAX_SECONDS:
+            raise AudioTooLong("MiniMax", seconds, self.MAX_SECONDS)
+        t0 = time.perf_counter()
+        wav = pcm_to_wav(pcm, rate)
+        resp = await self._post(wav)
+        for wait in MINIMAX_BUSY_WAITS_S:
+            if resp.status_code != 429:
+                break
+            await asyncio.sleep(wait)
+            resp = await self._post(wav)
+        self.last_ms = (time.perf_counter() - t0) * 1000
+        if resp.status_code >= 400:
+            raise RuntimeError(f"STT HTTP {resp.status_code}: {_safe_error_text(resp.content, 200)}")
+        return (resp.json().get("text") or "").strip()
+
+
 class SpeechOff(RuntimeError):
     """Push to talk is off: the planner runs on this computer and no speech
     model was picked for it (public #1220, safety/egress.keep_local)."""
@@ -432,6 +495,10 @@ def make_stt(spec: str, config: Config) -> STT:
         return OpenAITranscription(model, config.api_key(vendor), config.base_url(vendor), vendor, language)
     if vendor == "deepseek":
         return DeepSeekTranscription(config.api_key("deepseek"), config.base_url("deepseek"))
+    if vendor == "minimax":
+        if model != MINIMAX_STT_MODEL:
+            raise ValueError(f"MiniMax speech-to-text has one model: minimax:{MINIMAX_STT_MODEL}")
+        return MiniMaxTranscription(model, config.api_key("minimax"), config.base_url("minimax"), language)
     if is_local(spec):
         return LocalTranscription(spec, normalize_language(language))
     if vendor == "gemini":

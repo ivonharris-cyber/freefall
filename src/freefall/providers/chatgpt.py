@@ -41,6 +41,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from collections import deque
 from glob import glob
 from pathlib import Path
@@ -165,12 +166,21 @@ def codex_error(prefix: str, err: Any, model: str | None) -> str:
 # Groups whose members can already act as root (macOS): a folder they may write
 # to is as trusted as a root-owned one. Homebrew's /opt/homebrew/bin is admin-writable.
 _TRUSTED_GIDS = {0, 80}  # wheel, admin
-_SYSTEM_PATH = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+_WINDOWS = sys.platform == "win32"
+_SYSTEM_PATH = (
+    [os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32")]
+    if _WINDOWS
+    else ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+)
+# npm puts the native program inside its package; codex.cmd beside it is a script.
+_NPM_NATIVE = "node_modules/@openai/codex/node_modules/@openai/codex-win32-*/vendor/*/bin"
 
 
 def _candidate_dirs(home: Path) -> list[str]:
     """Where `codex` usually lives. Searched before PATH, so an earlier PATH
     folder cannot shadow a normal install."""
+    if _WINDOWS:
+        return sorted(glob(str(home / "AppData/Roaming/npm" / _NPM_NATIVE)))
     dirs = [
         str(home / ".local/bin"),
         "/opt/homebrew/bin",
@@ -185,8 +195,8 @@ def _candidate_dirs(home: Path) -> list[str]:
 
 
 def ownership_issue() -> str | None:
-    """Windows needs a native ownership check before we can trust a CLI."""
-    if not hasattr(os, "getuid"):
+    """Why ownership cannot be checked here, or None (POSIX uids, or Windows ACLs in _win_trust.py)."""
+    if not hasattr(os, "getuid") and sys.platform != "win32":
         return (
             "Freefall could not find a trusted Codex CLI because file ownership checks "
             "are unavailable on this platform. Choose another provider."
@@ -198,6 +208,10 @@ def _safe_owner(path: Path) -> bool:
     """Owned by root or this user, not writable by others (or by a group that is not wheel/admin)."""
     if ownership_issue():
         return False
+    if sys.platform == "win32":
+        from ._win_trust import only_trusted_can_change
+
+        return only_trusted_can_change(path)
     try:
         st = path.stat()
     except OSError:
@@ -220,6 +234,8 @@ def trusted_executable(path: str | Path) -> str | None:
         return None
     if not real.is_file() or not os.access(real, os.X_OK):
         return None
+    if sys.platform == "win32" and real.suffix.lower() != ".exe":
+        return None  # X_OK says nothing on Windows, and a .cmd would run through a shell
     if all(_safe_owner(x) for x in {p.parent, real, real.parent}):
         return str(p)
     return None
@@ -260,7 +276,7 @@ def find_codex(config: Any = None, env: dict[str, str] | None = None, home: Path
         if folder in seen or not _safe_owner(Path(folder)):
             continue
         seen.add(folder)
-        found = trusted_executable(os.path.join(folder, "codex"))
+        found = trusted_executable(os.path.join(folder, "codex.exe" if _WINDOWS else "codex"))
         if found:
             return found
     return None
@@ -288,6 +304,13 @@ _ENV_KEEP = {
     "no_proxy",
     "all_proxy",
     "__CF_USER_TEXT_ENCODING",
+    # Windows: os.environ names are upper case.
+    "SYSTEMROOT",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "TEMP",
+    "TMP",
 }
 
 
