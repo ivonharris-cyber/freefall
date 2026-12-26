@@ -239,6 +239,7 @@ VENDOR_NAMES = {
     "anthropic": "Anthropic",
     "gemini": "Gemini",
     "deepseek": "DeepSeek",
+    "minimax": "MiniMax",
     "vercel": "Vercel AI Gateway",
     "typesafe": "Typesafe",
 }

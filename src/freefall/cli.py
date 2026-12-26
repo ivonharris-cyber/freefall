@@ -26,6 +26,7 @@ DEFAULT_PING_MODELS = {
     "gemini": "gemini:gemini-3.1-flash-lite",
     "openrouter": "openrouter:google/gemini-3.1-flash-lite",
     "deepseek": "deepseek:deepseek-flash",
+    "minimax": "minimax:MiniMax-M3",
 }
 
 
@@ -417,6 +418,7 @@ KEY_ENV_FOR = {
     "gemini": "GEMINI_API_KEY",
     "openrouter": "OPENROUTER_API_KEY",
     "deepseek": "DEEPSEEK_API_KEY",
+    "minimax": "MINIMAX_API_KEY",
     "vercel": "AI_GATEWAY_API_KEY",
 }
 
@@ -848,6 +850,7 @@ def cmd_doctor(args) -> int:
         "gemini",
         "openrouter",
         "deepseek",
+        "minimax",
         "vercel",
         "openai-compatible",
         "typesafe",
@@ -1871,7 +1874,11 @@ def _notes_json(args, cfg, store) -> int:
 
 # Speech-to-text a planner's own key can pay for, used by an app-started
 # brain when the configured one (OpenAI by default) has no key.
-PLANNER_STT = {"deepseek": "deepseek:asr", "gemini": "gemini:gemini-3.5-flash-lite"}
+PLANNER_STT = {
+    "deepseek": "deepseek:asr",
+    "gemini": "gemini:gemini-3.5-flash-lite",
+    "minimax": "minimax:asr-1.0",
+}
 
 
 def serve_notes(cfg: Config) -> list[str]:
