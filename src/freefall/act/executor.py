@@ -9,6 +9,7 @@ from typing import Callable
 
 from ..clock import SessionClock
 from ..commands import ELEMENT_VERBS, Command
+from ..desk import DESK_VERBS
 from ..safety.killswitch import KillSwitch
 from ..types import Frame
 from .events import HeldState, OSEvent, plan_events, release_all
@@ -41,6 +42,8 @@ class ExecResult:
     opened_app: str | None = None
     # What an `open` opened, as the client reports it: app | folder | url | draft.
     opened_kind: str | None = None
+    # What a window line did, in the client's words; told to the model.
+    note: str | None = None
 
 
 class Executor:
@@ -65,6 +68,9 @@ class Executor:
         if cmd.verb == "open" and self.live:
             # Opening apps and folders is done by the Freefall app client.
             res.error = "open needs the Freefall app client"
+            return res
+        if cmd.verb in DESK_VERBS and self.live:
+            res.error = f"{cmd.verb} needs the Freefall app client"
             return res
         if cmd.verb == "copy" and self.live:
             res.error = "copy needs the Freefall app client"

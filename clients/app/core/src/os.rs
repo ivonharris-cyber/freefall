@@ -98,6 +98,7 @@ impl BackendFactory for OsFactory {
                 speaker: None,
                 control: None,
                 opener: None,
+                desk: None,
             },
         })
     }
@@ -142,6 +143,7 @@ impl BackendFactory for OsFactory {
                 speaker: None,
                 control: None,
                 opener: Some(Box::new(freefall_windows::win::open::open)),
+                desk: Some(Box::new(freefall_windows::win::desk::WinDesk::new()?)),
             },
         })
     }

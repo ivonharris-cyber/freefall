@@ -36,6 +36,7 @@ ROUTES = {
     # OpenRouter's /models is public and says nothing about the key.
     "openrouter": ("/key", _bearer),
     "deepseek": ("/models", _bearer),
+    "minimax": ("/models", _bearer),
 }
 
 

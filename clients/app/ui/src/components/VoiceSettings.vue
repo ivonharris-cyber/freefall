@@ -156,6 +156,7 @@ onBeforeUnmount(() => {
     <SelectMenu data-testid="stt-language" :name="t('stt.language')" :options="languages" :model-value="s.stt_language" @update:model-value="(v) => emit('set', { stt_language: v })" />
   </div>
   <div class="grp panel">
+    <SwitchRow data-testid="hands-free" :on="s.hands_free" :label="t('voice.hands_free')" :hint="t(s.voice_on ? 'voice.hands_free.spoken' : 'voice.hands_free.hint')" @toggle="(v) => emit('set', { hands_free: v })" />
     <SwitchRow data-testid="speak" :on="s.voice_on" :label="t('voice.speak')" :hint="t('voice.speak.hint')" @toggle="(v) => emit('set', { voice_on: v })" />
     <div v-if="s.voice_on" class="opt">
       <label for="rate">{{ t('voice.rate') }}</label>

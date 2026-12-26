@@ -93,6 +93,8 @@ pub enum Line {
     },
     /// The v1 ink lines and `point X Y`: drawn by the UI, never posted.
     Draw(Draw),
+    /// Windows and screens (`window`, `arrange`, `screen`).
+    Desk(crate::desk::DeskOp),
 }
 
 /// A drawing in frame pixels (see `ui::DrawOp` for the points the UI gets).
@@ -443,6 +445,11 @@ pub fn parse(line: &str) -> Result<Line, String> {
             }
             Line::Open { target }
         }
+        "window" | "arrange" | "screen" => {
+            let end = quoted_end(rest);
+            let text = end.map(|i| unquote(&rest[..i])).transpose()?;
+            Line::Desk(crate::desk::parse(verb, text, &rest[end.unwrap_or(0)..])?)
+        }
         "point" if !rest.starts_with('#') => {
             let (nums, label) = split_label(rest)?;
             let mut t = tokens(nums);
@@ -458,6 +465,19 @@ pub fn parse(line: &str) -> Result<Line, String> {
         "inspect" | "say" | "done" | "note" | "task" | "point" => Line::NoInput { verb: verb.into() },
         "" => return Err("empty line".into()),
         other => return Err(format!("unknown verb {other}")),
+    })
+}
+
+/// Where a leading quoted string ends (after its closing quote).
+fn quoted_end(s: &str) -> Option<usize> {
+    if !s.starts_with('"') {
+        return None;
+    }
+    let mut escaped = false;
+    s.char_indices().skip(1).find_map(|(i, c)| {
+        let end = !escaped && c == '"';
+        escaped = !escaped && c == '\\';
+        end.then_some(i + 1)
     })
 }
 

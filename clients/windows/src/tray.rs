@@ -55,6 +55,7 @@ pub fn key_env(provider: &str) -> Option<&'static str> {
         "gemini" => "GEMINI_API_KEY",
         "openrouter" => "OPENROUTER_API_KEY",
         "deepseek" => "DEEPSEEK_API_KEY",
+        "minimax" => "MINIMAX_API_KEY",
         "vercel" => "AI_GATEWAY_API_KEY",
         "openai-compatible" => "OPENAI_COMPATIBLE_API_KEY",
         "ollama" => "OLLAMA_API_KEY",
@@ -74,12 +75,13 @@ pub fn live_key_env(spec: &str) -> Option<&'static str> {
 }
 
 /// Every key the tray may have stored, so the brain gets them all.
-pub const KEY_ENVS: [&str; 9] = [
+pub const KEY_ENVS: [&str; 10] = [
     "OPENAI_API_KEY",
     "ANTHROPIC_API_KEY",
     "GEMINI_API_KEY",
     "OPENROUTER_API_KEY",
     "DEEPSEEK_API_KEY",
+    "MINIMAX_API_KEY",
     "AI_GATEWAY_API_KEY",
     "OPENAI_COMPATIBLE_API_KEY",
     "OLLAMA_API_KEY",
@@ -241,6 +243,7 @@ mod tests {
             Some("OPENROUTER_API_KEY")
         );
         assert_eq!(key_env("Anthropic:claude"), Some("ANTHROPIC_API_KEY"));
+        assert_eq!(key_env("minimax:MiniMax-M3"), Some("MINIMAX_API_KEY"));
         assert_eq!(key_env("lmstudio:x"), None);
         for env in KEY_ENVS {
             assert!(env.ends_with("_API_KEY"));

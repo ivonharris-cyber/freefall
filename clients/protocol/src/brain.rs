@@ -205,6 +205,9 @@ pub struct FrameMeta {
     /// command result's `at` (never later than `ts`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub captured: Option<f64>,
+    /// The screens and open windows (capability `desk`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop: Option<serde_json::Value>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

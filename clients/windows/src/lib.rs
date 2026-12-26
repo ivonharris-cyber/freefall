@@ -48,7 +48,11 @@ pub const CLIENT_NAME: &str = concat!(
 pub fn disclosure(a: &Args) -> String {
     let what = match &a.private {
         Some(name) => format!("only the windows of {name} (Private mode)"),
-        None => "your full screen (display 1)".into(),
+        None => {
+            "your full screen (one screen at a time: the main one, or another when the task needs it) and the names \
+                 of your open windows"
+                .into()
+        }
     };
     let what = if a.live {
         format!("{what} and your microphone (Live)")
@@ -160,6 +164,7 @@ fn real(a: &Args, owner_token: Option<String>, output: impl FnMut(String)) -> Re
         control: None,
         // open lines in Drive: the Windows shell.
         opener: Some(Box::new(win::open::open)),
+        desk: Some(Box::new(win::desk::WinDesk::new()?)),
     };
     runner::run_with_output(CLIENT_NAME, a, backends, hooks, output)
 }

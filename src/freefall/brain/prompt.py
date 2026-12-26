@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from ..commands import MAX_STROKE_POINTS, MAX_STROKES_PER_TURN
+from .. import desk
 from ..platforms import PLATFORM_NAMES, local_platform, resolve_platform
 from ..types import Frame
 
@@ -262,6 +263,7 @@ def system_prompt(
     app_client: bool = False,
     draw: bool = True,
     draw_visible: bool = False,
+    desk_client: bool = False,
 ) -> str:
     """The planner prompt in the coordinate space the model writes.
 
@@ -280,6 +282,8 @@ def system_prompt(
     the v1 Guide prompt and no drawing section.
     draw_visible: the drawings are in the screenshots (capability
     `draw.visible`): the prompt says which marks are the model's own.
+    desk_client: the client opens apps, moves windows and looks at other
+    screens (capability `desk`).
     """
     platform = resolve_platform(platform)
     prompt = _guide_prompt(platform, draw) if guide else _platform_prompt(platform)
@@ -287,6 +291,12 @@ def system_prompt(
         prompt = prompt.replace(_MAC_SPOTLIGHT_LINE, _MAC_OPEN_LINES).replace(
             "wait MS ", OPEN_COMMAND_LINE + "wait MS ", 1
         )
+    if desk_client and not guide:
+        prompt = prompt.replace("- Press win to open Start, ", "- Press ").replace(
+            "win (also called cmd) is the Windows key: press it alone, never in a shortcut.",
+            "Never press win: open and window do what it is for.",
+        )
+        prompt += desk.DESK_PROMPT
     if not draw:
         prompt = prompt.replace(DRAW_SECTION, "")
     if space == "norm1000":
@@ -322,6 +332,7 @@ def build_context(
     guide: bool = False,
     app_notes: tuple[str, list[str]] | None = None,
     confirmed_names: bool = False,
+    desktop: list[str] | None = None,
 ) -> str:
     d = frame.display
     grid = space == "norm1000"
@@ -350,6 +361,7 @@ def build_context(
     if grid:
         screen += "; write every X Y on the 0-1000 grid"
     lines.append(screen)
+    lines.extend(desktop or [])
     if cursor_px is not None:
         cx, cy = cursor_px
         if grid:

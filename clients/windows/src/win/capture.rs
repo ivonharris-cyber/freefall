@@ -304,6 +304,28 @@ unsafe extern "system" fn collect_monitor(m: HMONITOR, _: HDC, _: *mut RECT, lpa
     BOOL(1)
 }
 
+/// Every screen with its display number (1 is the primary) and work area.
+pub fn screens() -> Vec<freefall_client_core::desk::Screen> {
+    monitors()
+        .into_iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let mut info = MONITORINFO {
+                cbSize: size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            // SAFETY: a monitor handle from the enumeration and a sized struct.
+            let ok = unsafe { GetMonitorInfoW(m.handle, &mut info) }.as_bool();
+            let w = info.rcWork;
+            freefall_client_core::desk::Screen {
+                id: i as u32 + 1,
+                bounds: m.rect,
+                work: if ok { [w.left, w.top, w.right, w.bottom] } else { m.rect },
+            }
+        })
+        .collect()
+}
+
 /// Monitors, the primary first: display 1 is the primary monitor.
 fn monitors() -> Vec<Monitor> {
     let mut found: Vec<(HMONITOR, bool, RECT)> = Vec::new();

@@ -166,6 +166,9 @@ impl EventSink for Sink {
     fn task_changed(&self, task: &TaskInfo) {
         self.history.record(task);
         let _ = self.app.emit_to(POPOVER, "task-changed", task);
+        if let Some(app) = self.app.try_state::<Arc<App>>() {
+            extra::listen_again(&app, task);
+        }
         if task.state == TaskState::Failed && task.error.as_deref().is_some_and(lost_brain) {
             // "Run this again" has to find a brain: look for it, and start it if this app may.
             if let Some(app) = self.app.try_state::<Arc<App>>() {
@@ -515,6 +518,7 @@ fn normal_window(w: &tauri::WebviewWindow) {
     let _ = w.set_resizable(true);
     let _ = w.set_min_size(Some(tauri::LogicalSize::new(440.0, 480.0)));
     // A small or strongly scaled screen: keep the footer above the taskbar.
+    let _ = w.center();
     if let (Ok(Some(mon)), Ok(size)) = (w.primary_monitor(), w.outer_size()) {
         let area = mon.work_area();
         if size.height > area.size.height {

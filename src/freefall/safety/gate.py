@@ -2502,6 +2502,8 @@ class SafetyGate:
         return None
 
     def rule_check(self, cmd: Command, held: Iterable[str] = ()) -> Verdict | None:
+        if cmd.verb == "window" and cmd.args.get("place") == "close":
+            return Verdict("confirm", f"{CLOSE_REASON}: {cmd.args.get('name')}")
         if cmd.verb in TEXT_VERBS:
             text = cmd.args["text"]
             v = self.text_rules(text)

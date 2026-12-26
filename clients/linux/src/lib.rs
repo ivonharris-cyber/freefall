@@ -218,6 +218,7 @@ pub fn run_real(a: &Args, mut output: impl FnMut(String)) -> Result<(), String> 
         speaker: None,
         control: None,
         opener: None,
+        desk: None,
     };
     runner::run_with_output(CLIENT_NAME, a, real.backends, hooks, output)
 }

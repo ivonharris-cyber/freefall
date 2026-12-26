@@ -126,6 +126,36 @@ showing the largest part of the app's topmost visible window. It stays on
 that monitor for the session. If you move the app to another monitor, start
 a new session there.
 
+## Windows and screens
+
+In Drive mode on the whole screen, a task can open apps by their Start menu
+name, move, minimize and close windows, and look at each of your screens.
+Dry-run plans the moves. Private and Background mode refuse them.
+
+| Line | What it does |
+| --- | --- |
+| `open "Photos"` | Starts the app with that Start menu name. Programs that run commands (terminals, script hosts) are refused |
+| `window "Notepad" left main` | Places a window: full, left, right, upper, lower, center, left-third, middle-third, right-third |
+| `window "Notepad" front` | Also minimize, restore and close. Close always asks first |
+| `arrange` | Tidies every open window that is not minimized. `arrange "Notepad, Photos"` only those |
+| `arrange undo` | Goes back one change (again for the one before), until Freefall is closed |
+| `screen media` | Shows the model another screen, one at a time |
+
+Each screen has a job: the primary screen is `main`, the one above it is
+`media` (music, video, photos) and the next is `laptop` (Task Manager and other
+diagnostics). Say where an app always belongs and it is saved in
+`%USERPROFILE%\.freefall\workspace.json`, which you can edit or copy to
+another computer. To change which screen has which job, add for example
+`"screens": [{"role": "media", "display": 3}]`; display 1 is the primary
+screen, the others count from left to right.
+
+The model is sent the list of screens and open windows with each frame: app
+name and title, or only the app name for minimized windows and password
+managers. Windows running as administrator cannot be moved.
+
+`tests/desk_windows.rs` checks this on a real desktop with Notepad and Photos
+(`FREEFALL_WINDOWS_DESK=1`).
+
 ## Tests
 
 ```

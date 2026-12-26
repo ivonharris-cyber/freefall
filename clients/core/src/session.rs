@@ -12,6 +12,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::backend::{AxAction, Backends};
+use crate::desk::{Desk, DeskOp};
 use crate::lines::{self, Line};
 use crate::media::{self, MediaKind};
 use crate::owner;
@@ -224,6 +225,8 @@ pub struct Client<T: Transport> {
     speaker: Option<crate::voice::AudioSink>,
     /// The OS launcher for `open` lines (Drive only).
     opener: Option<Opener>,
+    /// Lists and moves windows (full screen, Drive and dry-run only).
+    desk: Option<Box<dyn Desk>>,
     /// A UI's view of the session (labels, speech, drawings, confirmations).
     observer: Option<UiObserver>,
     answers: Option<AnswerSource>,
@@ -278,6 +281,7 @@ impl<T: Transport> Client<T> {
             confirmer: None,
             speaker: None,
             opener: None,
+            desk: None,
             observer: None,
             answers: None,
             pending: Vec::new(),
@@ -309,6 +313,19 @@ impl<T: Transport> Client<T> {
     /// Let `open` lines launch apps, folders and URLs (Drive mode only).
     pub fn set_opener(&mut self, opener: Opener) {
         self.opener = Some(opener);
+    }
+
+    /// Let `window`, `arrange` and `screen` lines work. Set it before `start`.
+    pub fn set_desk(&mut self, desk: Box<dyn Desk>) {
+        self.desk = Some(desk);
+    }
+
+    /// The desk, where this session may use it: never in Private mode (other
+    /// apps stay unseen), nor in the modes that leave the foreground alone.
+    fn desk(&mut self) -> Option<&mut Box<dyn Desk>> {
+        let whole = matches!(self.cfg.scope, CaptureScope::FullScreen { .. });
+        let mode = matches!(self.cfg.mode, Mode::Drive | Mode::DryRun);
+        self.desk.as_mut().filter(|_| whole && mode)
     }
 
     /// Ask the user about confirmations instead of answering from the policy.
@@ -391,6 +408,9 @@ impl<T: Transport> Client<T> {
         let mut capabilities = vec![CAPABILITIES[0].to_string()];
         if target_app.is_some() {
             capabilities.push(CAPABILITIES[1].to_string()); // element tables need a bound target
+        }
+        if self.desk().is_some() {
+            capabilities.push(CAP_DESK.to_string());
         }
         if self.cfg.live {
             capabilities.push(CAP_LIVE.to_string());
@@ -514,6 +534,7 @@ impl<T: Transport> Client<T> {
         self.t
             .send_binary(media::encode(MediaKind::ScreenFrame, self.now(), seq, &frame.jpeg))?;
         let private = plan.keep.is_some();
+        let desktop = self.desk().map(|d| d.view());
         let meta = FrameMeta {
             seq,
             width: frame.width,
@@ -524,6 +545,7 @@ impl<T: Transport> Client<T> {
             region: private.then_some(plan.region),
             windows: plan.windows,
             captured: Some(captured),
+            desktop,
         };
         self.send(ev::FRAME_META, &meta)?;
         self.frames.push_back((
@@ -971,6 +993,9 @@ impl<T: Transport> Client<T> {
         if let Line::Open { target } = &line {
             return self.open(target);
         }
+        if let Line::Desk(op) = &line {
+            return self.run_desk(op);
+        }
         let mapping = if plan::needs_mapping(&line) {
             let seq = c.frame_seq.or(c.seq).ok_or("no_frame_mapping")?;
             let mapping = self
@@ -1156,6 +1181,26 @@ impl<T: Transport> Client<T> {
             Some(open) => open(name).map(|how| json!({ "via": how })),
             None => Err("bad_command: this client cannot open apps or folders yet".into()),
         }
+    }
+
+    /// `window`, `arrange` and `screen`: no input events. Dry-run plans the
+    /// moves and may still look at another screen.
+    fn run_desk(&mut self, op: &DeskOp) -> Result<Value, String> {
+        let dry = self.cfg.mode == Mode::DryRun;
+        let desk = self
+            .desk()
+            .ok_or("bad_command: windows and screens need Drive mode on the whole screen")?;
+        if let DeskOp::Look(screen) = op {
+            let display = desk
+                .display(*screen)
+                .ok_or("window_not_found: this computer has no such screen")?;
+            self.cfg.scope = CaptureScope::FullScreen { display };
+            return Ok(json!({ "via": "screen", "display": display }));
+        }
+        if dry {
+            return Ok(json!({ "via": "dry-run", "planned": ["window"] }));
+        }
+        desk.run(op).map(|note| json!({ "via": "window", "note": note }))
     }
 
     fn run_element(&mut self, c: &WireCommand, line: &Line) -> Result<Value, String> {

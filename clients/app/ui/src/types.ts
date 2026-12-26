@@ -104,6 +104,7 @@ export interface Settings {
   private_app: string
   drive_consent: boolean
   home_layout: HomeLayout
+  hands_free: boolean
 }
 
 export type HotkeySupport = { state: 'global' } | { state: 'wayland' } | { state: 'failed'; detail: string }

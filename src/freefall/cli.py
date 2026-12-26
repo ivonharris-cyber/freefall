@@ -1570,7 +1570,7 @@ def cmd_bench(args) -> int:
 
 
 # ---------------------------------------------------------------------- models
-KEY_CHECK_VENDORS = ("openai", "anthropic", "gemini", "openrouter", "deepseek")
+KEY_CHECK_VENDORS = ("openai", "anthropic", "gemini", "openrouter", "deepseek", "minimax")
 
 
 def cmd_key_check(args) -> int:

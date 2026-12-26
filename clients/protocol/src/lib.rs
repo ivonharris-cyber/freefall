@@ -107,6 +107,9 @@ pub const CAPABILITIES: [&str; 2] = ["ax.query", "ax.elements"];
 pub const CAP_LIVE: &str = "live";
 /// Sent by a session that plays the Live model's voice (`voice_out` frames).
 pub const CAP_VOICE_OUT: &str = "voice.out";
+/// Sent by a session that opens apps, moves windows and looks at other
+/// screens (`window`, `arrange`, `screen`), and lists them with each frame.
+pub const CAP_DESK: &str = "desk";
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]
@@ -228,6 +231,9 @@ pub struct FrameMeta {
     /// showing it, even when the frame arrives before the acknowledgement.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub captured: Option<f64>,
+    /// The screens and open windows (capability `desk`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop: Option<serde_json::Value>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

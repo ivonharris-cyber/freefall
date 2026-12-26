@@ -44,6 +44,9 @@ pub struct Settings {
     /// Home: "one-box" (the request box on top, the last task under it) or
     /// "conversation" (requests and answers stack up, the box at the bottom).
     pub home_layout: String,
+    /// Listen again after each spoken task. Off by default. Never in Drive
+    /// mode, where words from a television could move the real pointer.
+    pub hands_free: bool,
 }
 
 impl Default for Settings {
@@ -68,6 +71,7 @@ impl Default for Settings {
             private_app: String::new(),
             drive_consent: false,
             home_layout: "one-box".into(),
+            hands_free: false,
         }
     }
 }
@@ -147,6 +151,12 @@ impl Settings {
     }
 
     /// Whether voice stays on this computer (a local speech model or Whisper on loopback).
+    /// Whether the microphone opens again after a spoken task that ran in `mode`.
+    /// Not in Drive, and not while answers are spoken: it would hear them.
+    pub fn listens_again(&self, mode: &str) -> bool {
+        self.hands_free && !self.voice_on && mode != "drive"
+    }
+
     pub fn voice_local(&self) -> bool {
         self.stt == models::WHISPER_LOCAL || models::SPEECH_MODELS.contains(&self.stt.as_str())
     }
@@ -179,6 +189,8 @@ impl Settings {
             Speech::Service { name: "OpenAI" }
         } else if self.provider == "deepseek" && has_key("DEEPSEEK_API_KEY") {
             Speech::Service { name: "DeepSeek" }
+        } else if self.provider == "minimax" && has_key("MINIMAX_API_KEY") {
+            Speech::Service { name: "MiniMax" }
         } else {
             Speech::Off
         }
@@ -281,6 +293,10 @@ mod tests {
         assert_eq!(with("deepseek", "", &["DEEPSEEK_API_KEY", "OPENAI_API_KEY"]), openai);
         let deepseek = Speech::Service { name: "DeepSeek" };
         assert_eq!(with("deepseek", "", &["DEEPSEEK_API_KEY"]), deepseek);
+        let minimax = Speech::Service { name: "MiniMax" };
+        assert_eq!(with("minimax", "", &["MINIMAX_API_KEY"]), minimax);
+        assert_eq!(with("minimax", "", &[]), Speech::Off);
+        assert_eq!(with("anthropic", "", &["MINIMAX_API_KEY"]), Speech::Off);
         assert_eq!(
             with("anthropic", "", &["DEEPSEEK_API_KEY"]),
             Speech::Off,
@@ -288,6 +304,18 @@ mod tests {
         );
         assert_eq!(with("local", "", &["OPENAI_API_KEY"]), Speech::Off);
         assert_eq!(with("local", "whisper-local", &[]), Speech::Here);
+    }
+
+    #[test]
+    fn hands_free_never_listens_in_drive_or_to_its_own_voice() {
+        let on = Settings {
+            hands_free: true,
+            ..Default::default()
+        };
+        assert!(on.listens_again("dry-run") && on.listens_again("background"));
+        assert!(!on.listens_again("drive"));
+        assert!(!Settings { voice_on: true, ..on }.listens_again("dry-run"));
+        assert!(!Settings::default().listens_again("dry-run"));
     }
 
     #[test]
@@ -299,6 +327,10 @@ mod tests {
         assert!(!s.drive_consent, "Drive is off until the user allows it");
         assert_eq!(s.talk_shortcut, "ctrl+space");
         assert_eq!(s.home_layout, "one-box");
+        assert!(
+            !s.hands_free,
+            "the microphone never opens by itself until this is turned on"
+        );
     }
 
     #[test]

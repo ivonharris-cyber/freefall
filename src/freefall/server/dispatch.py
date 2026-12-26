@@ -25,6 +25,7 @@ from ..commands import (
     describe_command,
     parse_line,
 )
+from ..desk import DESK_VERBS
 from ..elements import _clean_text
 from ..platforms import resolve_platform
 from ..act.keys import normalize_key
@@ -413,6 +414,9 @@ class WireSink(Executor):
             display = observed.get("opened_app")
             if isinstance(display, str) and display.isprintable() and len(display) <= 256:
                 result.opened_app = display
+        if cmd.verb in DESK_VERBS and isinstance(observed, dict) and isinstance(note := observed.get("note"), str):
+            # What the client did, in its words ("3 windows are in place").
+            result.note = " ".join(note.split())[:300]
         return result
 
 
@@ -424,6 +428,8 @@ class WireSink(Executor):
 OPEN_KINDS = frozenset({"app", "folder", "url", "draft"})
 
 RECOVERY_HINTS = {
+    "window_not_found": "no open window has that name. Use a name from the Windows list, or start the app with open.",
+    "window_failed": "that window could not be moved. Leave it where it is and tell the user with say.",
     "no_target_app": 'no app is receiving input yet. Write open "App name" for the app you need, or click '
     "inside one of its windows first; system-wide shortcuts such as Spotlight do not work here.",
     "open_not_found": "no app or folder has that name on this computer. Use the exact app name, or do the job "
@@ -451,6 +457,13 @@ WINDOWS_REFUSALS = {
     "bad_command: could not read the current field value": "element_read_only",
     "bad_command: no point for the click": "background_drag",
 }
+# Refusals after which nothing moved and nothing opened, in Drive too: a wrong
+# app name must not end the task. The client's text names what is open.
+DESK_REFUSALS = {
+    "window_not_found": "Use a name from the Windows list, or start the app with open.",
+    "window_failed": "Try another place, or leave that window where it is and tell the user with say.",
+    "open_not_found": "Use the app's Start menu name, or tell the user with say that it is not installed.",
+}
 MAX_RECOVERIES = 2  # refusals in a row before the task stops
 FOCUS_REPORT_LAG_S = 1.2  # a client.state this long after a focus move reflects it
 
@@ -464,7 +477,11 @@ def _cmd_serial(cmd_id) -> int:
 
 def recoverable(error, mode):
     """The planner hint for a client refusal it may recover from, else None."""
-    if not isinstance(error, str) or mode not in ("background", "dry-run"):
+    if not isinstance(error, str):
+        return None
+    if mode == "drive" and (hint := DESK_REFUSALS.get(error.split(":")[0].strip())):
+        return f"{' '.join(error.partition(':')[2].split())[:300]}. {hint}"
+    if mode not in ("background", "dry-run"):
         return None
     code = next((code for text, code in WINDOWS_REFUSALS.items() if error.startswith(text)), error.split(":")[0])
     return RECOVERY_HINTS.get(code.strip())

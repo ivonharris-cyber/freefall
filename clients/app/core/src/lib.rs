@@ -15,6 +15,7 @@ pub mod brain;
 pub mod brain_cli;
 pub mod bridge;
 pub mod chatgpt;
+pub mod endpoint;
 pub mod history;
 pub mod hotkey;
 pub mod i18n;

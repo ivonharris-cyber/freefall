@@ -24,7 +24,7 @@ from ..act.executor import ExecResult, type_refusal
 from ..act.focus import FrontApp, bring_to_front
 from ..act.mapping import Mapping
 from ..clock import ActionTiming, SessionClock
-from .. import draw
+from .. import desk, draw
 from ..commands import (
     GUIDE_VERBS,
     MAX_LABEL_CHARS,
@@ -224,7 +224,7 @@ def moves_focus(cmd: Command) -> bool:
     """A line after which keyboard focus may be somewhere else: the client's
     last focus report no longer counts until a newer one arrives."""
     v, a = cmd.verb, cmd.args
-    if v in ("el_focus", "el_type", "el_press", "click", "double", "drag", "open", "type"):
+    if v in ("el_focus", "el_type", "el_press", "click", "double", "drag", "open", "type") or v in desk.DESK_VERBS:
         return True
     if v in ("hold", "release"):
         # Any key but a lone modifier: arrows, Escape, letters with a held
@@ -328,6 +328,8 @@ class BrainConfig:
     draw_visible: bool = False
     # The Freefall app client runs the lines: it can `open "Name"` (prompt.py).
     app_client: bool = False
+    # The client opens apps, moves windows and shows other screens (desk.py).
+    desk_client: bool = False
     # Background mode: input goes to one app's pid, so global shortcuts
     # (Spotlight, Start, the app switcher) never reach the system. They are
     # refused here with feedback, and the rest of that turn is skipped: its
@@ -2258,6 +2260,8 @@ class Brain:
             self._last_open_url = None
         if cmd.verb == "note" and res.error is None:
             self.tasks.note_for(note_task_id, cmd.args["text"])
+        if res.error is None and res.note:
+            self.feedback.append(f"{cmd.as_written}: {res.note}")
         if cmd.verb == "open" and res.error is None:
             # A URL names a resource, not the browser or mail app that handles it.
             if SCHEME.match(cmd.args["text"].strip()):
@@ -2574,6 +2578,9 @@ class Brain:
             held=self.executor.held.describe(),
             confirmed=self._planner_history(),
             confirmed_names=self._names_in_history(),
+            desktop=desk.describe((frame.meta or {}).get("desktop"), (frame.meta or {}).get("display"))
+            if self.cfg.desk_client
+            else None,
             feedback=self.feedback,
             tasks_summary=self.tasks.summary(),
             notes=self.tasks.notes(a.id) if a and a.status != "done" else [],  # notes(None) includes every task
@@ -2590,7 +2597,12 @@ class Brain:
         context = build_context(**parts)
         # Private hints (the user's memory) and per-app notes reach the model but never the run log.
         logged = build_context(
-            **{**parts, "hints": [h for h in self.hints if h not in self.private_hints], "app_notes": None}
+            **{
+                **parts,
+                "hints": [h for h in self.hints if h not in self.private_hints],
+                "app_notes": None,
+                "desktop": None,  # titles of the user's windows
+            }
         )
         self.feedback = []
         images = list(frames) + self.extra_images
@@ -2603,6 +2615,7 @@ class Brain:
             platform=self.cfg.platform,
             language=self.cfg.language,
             app_client=self.cfg.app_client,
+            desk_client=self.cfg.desk_client,
             draw=self.cfg.draw,
             draw_visible=self.cfg.draw_visible,
         )

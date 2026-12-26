@@ -1513,8 +1513,122 @@ mod layout_tests {
     }
 }
 
-/// What the shell opens for an `open` line: a web address or an existing
-/// path as it is, a known app's executable for its everyday name, or the
+/// Programs that run whatever they are told: never opened by name.
+const RUNS_COMMANDS: &[&str] = &[
+    "cmd",
+    "command",
+    "powershell",
+    "powershell_ise",
+    "pwsh",
+    "wt",
+    "windowsterminal",
+    "conhost",
+    "openconsole",
+    "bash",
+    "sh",
+    "wsl",
+    "ubuntu",
+    "python",
+    "pythonw",
+    "py",
+    "node",
+    "wscript",
+    "cscript",
+    "mshta",
+    "rundll32",
+    "regsvr32",
+    "msiexec",
+    "regedit",
+    "reg",
+    "schtasks",
+];
+
+/// Files that are read or shown, never run. Anything else is refused: Windows
+/// runs far more kinds of file than a list of bad ones could name.
+const DOCUMENTS: &[&str] = &[
+    "txt", "md", "rtf", "log", "csv", "json", "xml", "pdf", "doc", "docx", "odt", "xls", "xlsx", "ods", "ppt", "pptx",
+    "odp", "png", "jpg", "jpeg", "gif", "bmp", "webp", "heic", "tif", "tiff", "mp3", "wav", "m4a", "flac", "mp4",
+    "mov", "mkv", "webm",
+];
+
+/// A folder or a document on this computer.
+fn open_path(name: &str) -> Result<String, String> {
+    let path = std::path::Path::new(name);
+    let kind = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
+    // A second colon names a hidden stream of the file.
+    let plain = path.is_absolute() && !name.chars().skip(2).any(|c| c == ':') && !name.ends_with('.');
+    let document = DOCUMENTS.contains(&kind.to_ascii_lowercase().as_str());
+    if plain && (path.is_dir() || (document && path.is_file())) {
+        Ok(name.to_string())
+    } else {
+        Err(format!("bad_command: open takes a folder or a document, not {name:?}"))
+    }
+}
+
+/// Words in a Start menu name of something that runs commands: refused by name
+/// too, because a shortcut does not say what it starts.
+const COMMAND_WORDS: &[&str] = &[
+    "prompt",
+    "powershell",
+    "terminal",
+    "bash",
+    "shell",
+    "wsl",
+    "ubuntu",
+    "debian",
+    "kali",
+    "python",
+    "idle",
+    "node",
+    "registry",
+    "ssh",
+    "putty",
+];
+
+/// An `open` name to look up in the Start menu: not an address or a path.
+pub fn is_app_name(name: &str) -> bool {
+    !name.contains(['\\', '/', ':'])
+}
+
+/// The Start menu app `name` means, as its id: the same name, then one that
+/// ends with it ("Edge" is Microsoft Edge), then the only one that starts
+/// with it. Several that start with it are named instead of guessed.
+pub fn start_app(name: &str, apps: &[(String, String)]) -> Result<Option<String>, String> {
+    let want = name.trim().to_lowercase();
+    let want = want.trim_end_matches(".exe");
+    let named = |test: &dyn Fn(&str) -> bool| -> Vec<&(String, String)> {
+        apps.iter().filter(|(n, _)| test(&n.trim().to_lowercase())).collect()
+    };
+    let suffix = format!(" {want}");
+    let start = format!("{want} ");
+    let same = named(&|n| n == want);
+    let ends = named(&|n| n.ends_with(&suffix) && n.starts_with("microsoft "));
+    let starts = named(&|n| n.starts_with(&start));
+    let (shown, id) = match (&same[..], &ends[..], &starts[..]) {
+        ([a, ..], _, _) | ([], [a, ..], _) | ([], [], [a]) => a,
+        ([], [], []) => return Ok(None),
+        ([], [], many) => {
+            let names: Vec<&str> = many.iter().take(6).map(|(n, _)| n.as_str()).collect();
+            return Err(format!("open_not_found: which one: {}?", names.join(", ")));
+        }
+    };
+    let file = id.to_lowercase();
+    let stem = file.rsplit(['\\', '/']).next().unwrap_or_default();
+    let stem = stem.trim_end_matches(".exe").trim_end_matches(".lnk");
+    let runs = shown
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|w| COMMAND_WORDS.contains(&w));
+    if runs || RUNS_COMMANDS.contains(&stem) || file.contains("windowsterminal") {
+        return Err(format!(
+            "bad_command: open does not start programs that run commands: {shown:?}"
+        ));
+    }
+    Ok(Some(id.clone()))
+}
+
+/// What the shell opens for an `open` line: a web address, a folder or a
+/// document as it is, a known app's executable for its everyday name, or the
 /// name itself (Windows finds apps through App Paths and PATH). Refused:
 /// anything that carries arguments or a script host, so a line can never
 /// become a command.
@@ -1527,21 +1641,17 @@ pub fn open_target(name: &str) -> Result<String, String> {
     if lower.starts_with("https://") || lower.starts_with("http://") || lower.starts_with("mailto:") {
         return Ok(name.to_string());
     }
-    if std::path::Path::new(name).exists() {
-        return Ok(name.to_string());
+    let slash = |c: char| matches!(c, '\\' | '/');
+    // A network path would sign in to that server just by being looked at.
+    if name.chars().take(2).filter(|c| slash(*c)).count() == 2 {
+        return Err(format!("bad_command: open does not take a network path: {name:?}"));
     }
-    const SCRIPT_HOSTS: [&str; 8] = [
-        "cmd",
-        "powershell",
-        "pwsh",
-        "wscript",
-        "cscript",
-        "mshta",
-        "rundll32",
-        "regsvr32",
-    ];
+    if name.contains(|c| slash(c) || c == ':') {
+        return open_path(name);
+    }
     let stem = lower.trim_end_matches(".exe");
-    if SCRIPT_HOSTS.contains(&stem)
+    if RUNS_COMMANDS.contains(&stem)
+        || stem.contains('.')
         || name.contains(['&', '|', '<', '>', '^', '%'])
         || lower.contains(" -")
         || lower.contains(" /")
@@ -1565,7 +1675,40 @@ pub fn open_target(name: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod open_tests {
-    use super::open_target;
+    use super::{is_app_name, open_target, start_app};
+
+    #[test]
+    fn the_start_menu_finds_apps_by_the_name_people_say() {
+        let apps: Vec<(String, String)> = [
+            ("Adobe Photoshop 2026", "ps"),
+            ("Photos", "Microsoft.OneDrive.Photos_8wekyb3d8bbwe!App"),
+            ("View Photos: Adobe Express Photos", "x"),
+            ("Microsoft Edge", "MSEdge"),
+            ("Terminal", "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"),
+            ("Developer Command Prompt for VS 2022", "dev"),
+            ("Tools", r"{GUID}\cmd.exe"),
+            ("Word", "winword"),
+        ]
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .into();
+        let id = |n| start_app(n, &apps);
+        assert_eq!(
+            id("photos").unwrap().unwrap(),
+            "Microsoft.OneDrive.Photos_8wekyb3d8bbwe!App"
+        );
+        assert_eq!(id("Edge").unwrap().unwrap(), "MSEdge");
+        assert_eq!(id("adobe").unwrap().unwrap(), "ps");
+        assert_eq!(id("nothing").unwrap(), None);
+        for bad in ["Terminal", "Developer", "Tools"] {
+            assert!(id(bad).unwrap_err().starts_with("bad_command"), "{bad}");
+        }
+        let two = [
+            ("Adobe A".to_string(), "a".to_string()),
+            ("Adobe B".to_string(), "b".to_string()),
+        ];
+        assert!(start_app("adobe", &two).unwrap_err().contains("Adobe A, Adobe B"));
+        assert!(is_app_name("Photos") && !is_app_name("https://a.b") && !is_app_name(r"C:\a"));
+    }
 
     #[test]
     fn names_paths_and_addresses_open_and_commands_do_not() {
@@ -1578,7 +1721,32 @@ mod open_tests {
         assert_eq!(open_target("Spotify").unwrap(), "spotify");
         let here = std::env::temp_dir();
         assert_eq!(open_target(here.to_str().unwrap()).unwrap(), here.to_str().unwrap());
+        let dir = here.join(format!("freefall-open-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = |n: &str| {
+            let p = dir.join(n);
+            std::fs::write(&p, "x").unwrap();
+            p.to_str().unwrap().to_string()
+        };
+        let note = file("note.TXT");
+        assert_eq!(open_target(&note).unwrap(), note);
+        for n in ["a.bat", "a.ps1", "a.exe", "a.lnk", "a.hta", "a.url", "a", "a.txt.js"] {
+            assert!(open_target(&file(n)).is_err(), "{n}");
+        }
+        assert!(open_target(&format!("{note}:hidden.txt")).is_err());
+        assert!(open_target(&format!("{note}.")).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
         for bad in [
+            r"C:\Windows\System32\cmd.exe",
+            r"\\server\share\a.txt",
+            "//server/share",
+            "search-ms:query=x",
+            "ms-msdt:/id",
+            "wt",
+            "bash",
+            "python.exe",
+            "cmd.",
+            "setup.bat",
             "cmd",
             "powershell.exe",
             "notepad & calc",

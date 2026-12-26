@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use freefall_app_core::brain;
 use freefall_app_core::brain_cli::{BrainCli, InstallLine, KeyVerdict, SpeechStatus};
-use freefall_app_core::bridge::AppError;
+use freefall_app_core::bridge::{AppError, TaskInfo, TaskState};
 use freefall_app_core::hotkey::{self, HotkeySupport, Shortcut};
 use freefall_app_core::keys::Secret;
 use freefall_app_core::models::{self, PROVIDERS, Provider};
@@ -18,6 +18,9 @@ use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::{App, POPOVER};
+
+/// Between the end of a spoken task and the microphone opening again.
+const LISTEN_AGAIN: std::time::Duration = std::time::Duration::from_millis(900);
 
 #[derive(Serialize)]
 pub struct SettingsView {
@@ -106,6 +109,9 @@ fn apply_change(handle: &AppHandle, app: &Arc<App>, before: &Settings, after: &S
     if !after.voice_on {
         app.voice.stop();
     }
+    if before.hands_free && !after.hands_free {
+        app.ptt.stop_listening();
+    }
     if before.drive_consent != after.drive_consent {
         // Revoking stops a Drive task at once.
         app.bridge.set_drive_consent(after.drive_consent);
@@ -176,7 +182,7 @@ pub fn ptt_press(app: State<'_, Arc<App>>) -> Result<(), AppError> {
 
 #[tauri::command]
 pub fn ptt_release(app: State<'_, Arc<App>>) {
-    app.ptt.release();
+    app.ptt.let_go();
 }
 
 pub fn press(app: &App) -> Result<(), AppError> {
@@ -184,6 +190,33 @@ pub fn press(app: &App) -> Result<(), AppError> {
     // The talk key also ends anything being spoken.
     app.voice.stop();
     app.ptt.press(&mode, private.as_deref())
+}
+
+/// Hands-free: a spoken task is done, so listen for the next one. A task the
+/// user stopped, one that failed, and "stop" (which starts nothing, so the task
+/// has no name) all end the conversation.
+pub fn listen_again(app: &Arc<App>, task: &TaskInfo) {
+    let spoken = task.state == TaskState::Done && !task.text.is_empty() && app.ptt.was_spoken(task.id);
+    if !spoken || !app.settings.get().listens_again(task.mode) {
+        return;
+    }
+    let (app, mode, private) = (app.clone(), task.mode, task.app.clone());
+    std::thread::spawn(move || {
+        std::thread::sleep(LISTEN_AGAIN);
+        // The user may have chosen something else meanwhile.
+        if app.bridge.busy() || !app.settings.get().listens_again(mode) {
+            return;
+        }
+        match check_ready(&app) {
+            Ok((now, scope)) if now == mode && scope == private => {
+                if let Err(e) = app.ptt.listen(&now, scope.as_deref()) {
+                    eprintln!("hands-free: {}", e.code);
+                }
+            }
+            Ok(_) => {}
+            Err(e) => eprintln!("hands-free: {}", e.code),
+        }
+    });
 }
 
 /// (Re)register the talk shortcut for this session. Wayland has no global
@@ -219,7 +252,7 @@ pub fn register_talk(handle: &AppHandle, app: &Arc<App>) {
                     let _ = shown.emit_to(POPOVER, "talk-refused", &e);
                 }
             }
-            ShortcutState::Released => app.ptt.release(),
+            ShortcutState::Released => app.ptt.let_go(),
         });
     });
     *app.hotkey.lock().unwrap() = match result {

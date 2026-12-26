@@ -82,8 +82,20 @@ impl Microphone for FakeMic {
     }
 }
 
+/// With `--fake`: a recording to hear instead of the tone (WAV, 24 kHz mono,
+/// 16 bit). Silence follows it.
+pub const FAKE_VOICE_ENV: &str = "FREEFALL_FAKE_VOICE";
+const WAV_HEADER: usize = 44;
+
+fn fake_voice() -> Option<Vec<i16>> {
+    let bytes = std::fs::read(std::env::var_os(FAKE_VOICE_ENV)?).ok()?;
+    let samples = bytes.get(WAV_HEADER..)?.chunks_exact(2);
+    Some(samples.map(|b| i16::from_le_bytes([b[0], b[1]])).collect())
+}
+
 /// A synthetic microphone for `--fake` runs: a 300 Hz tone at real-time speed
-/// while open. It never touches a real device.
+/// while open, or a recording ([`FAKE_VOICE_ENV`]). It never touches a real
+/// device.
 #[derive(Default)]
 pub struct ToneMic {
     stop: Option<std::sync::mpsc::Sender<()>>,
@@ -98,13 +110,19 @@ impl Microphone for ToneMic {
         let (tx, rx) = std::sync::mpsc::channel::<()>();
         self.stop = Some(tx);
         self.thread = Some(std::thread::spawn(move || {
+            let voice = fake_voice();
             let mut n = 0usize;
             while matches!(
                 rx.recv_timeout(std::time::Duration::from_millis(40)),
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout)
             ) {
-                let block: Vec<i16> = (0..960)
-                    .map(|i| (((n + i) as f64 * 2.0 * std::f64::consts::PI * 300.0 / 24_000.0).sin() * 12_000.0) as i16)
+                let tone =
+                    |i: usize| ((i as f64 * 2.0 * std::f64::consts::PI * 300.0 / 24_000.0).sin() * 12_000.0) as i16;
+                let block: Vec<i16> = (n..n + 960)
+                    .map(|i| match &voice {
+                        Some(v) => v.get(i).copied().unwrap_or(0),
+                        None => tone(i),
+                    })
                     .collect();
                 n += 960;
                 sink(&block);

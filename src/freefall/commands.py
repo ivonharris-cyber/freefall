@@ -40,35 +40,39 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Union
 
-from . import draw
+from . import desk, draw
 from .act.keys import MODIFIERS, normalize_key, parse_combo
 from .open_links import link_error
 from .typed_text import remember as remember_typed
 
 # Every drawing verb (draw.py); the `ink ` prefix takes any of them.
 INK_VERBS = draw.DRAW_VERBS
-VERBS = {
-    "move",
-    "click",
-    "double",
-    "drag",
-    "scroll",
-    "type",
-    "press",
-    "hold",
-    "release",
-    "wait",
-    "inspect",
-    "say",
-    "done",
-    "task",
-    "note",
-    "point",
-    "focus",
-    "open",
-    "ink",
-    "copy",
-} | INK_VERBS
+VERBS = (
+    {
+        "move",
+        "click",
+        "double",
+        "drag",
+        "scroll",
+        "type",
+        "press",
+        "hold",
+        "release",
+        "wait",
+        "inspect",
+        "say",
+        "done",
+        "task",
+        "note",
+        "point",
+        "focus",
+        "open",
+        "ink",
+        "copy",
+    }
+    | INK_VERBS
+    | desk.DESK_VERBS
+)
 VERB_ALIASES = {
     "doubleclick": "double",
     "double_click": "double",
@@ -88,7 +92,9 @@ VERB_ALIASES = {
 # Element commands (internal verbs; the wire line is `press #N`, `type #N "..."`,
 # `focus #N`). They act on an accessibility element by its id in the table.
 ELEMENT_VERBS = {"el_press", "el_type", "el_focus"}
-MUTATING = {"click", "double", "drag", "type", "press", "hold", "scroll", "open", "copy"} | ELEMENT_VERBS
+MUTATING = (
+    {"click", "double", "drag", "type", "press", "hold", "scroll", "open", "copy"} | ELEMENT_VERBS | desk.DESK_VERBS
+)
 POINTER = {"move", "click", "double", "drag", "scroll", "inspect"}
 # Mouse drawing in one turn, enforced by the brain where lines run (not only
 # said in the prompt): at most this many strokes (a `drag` line, or a `hold
@@ -421,6 +427,15 @@ def parse_line(
 
     if verb in INK_VERBS:
         return draw.parse(verb, verb_word, rest, raw, index, in_bounds, (width, height), elements, Command)
+
+    if verb in desk.DESK_VERBS:
+        if verb_word[0].isupper() and not rest.startswith('"'):
+            return None  # "Screen shows the inbox" is prose
+        parsed = desk.parse(verb, rest)
+        if isinstance(parsed, str):
+            return bad(parsed)
+        args, line = parsed
+        return Command(verb, args, line, index, source=raw if raw != line else None)
 
     if verb in STRING_VERBS:
         quoted = len(rest) >= 2 and rest[0] in "\"'" and rest[-1] == rest[0]

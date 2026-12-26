@@ -4,6 +4,7 @@
 use std::time::{Duration, Instant};
 
 use freefall_client_core::backend::{AxAction, Input};
+use freefall_client_core::desk::{Desk, DeskOp, Role, ScreenRef};
 use freefall_client_core::fakes::{self, FakeHandles};
 use freefall_client_core::media;
 use freefall_client_core::plan::PlannedEvent;
@@ -1672,4 +1673,94 @@ fn pointer_lines_on_an_expired_frame_fail_closed() {
         json!([{"cmd_id": "ok", "line": "move 10 20", "frame_seq": 17, "mode": "background"}]),
     );
     assert_eq!(r[0]["ok"], json!(true), "{r:?}");
+}
+
+/// A desk that records what it is told to do.
+struct FakeDesk(std::rc::Rc<std::cell::RefCell<Vec<DeskOp>>>);
+
+impl Desk for FakeDesk {
+    fn view(&mut self) -> Value {
+        json!({"screens": [{"id": 1, "name": "main"}], "windows": []})
+    }
+    fn display(&mut self, screen: ScreenRef) -> Option<u32> {
+        (screen == ScreenRef::Role(Role::Main)).then_some(1)
+    }
+    fn run(&mut self, op: &DeskOp) -> Result<String, String> {
+        self.0.borrow_mut().push(op.clone());
+        match op {
+            DeskOp::Undo => Err("window_not_found: there is nothing to put back".into()),
+            _ => Ok("2 windows are in place".into()),
+        }
+    }
+}
+
+type Ops = std::rc::Rc<std::cell::RefCell<Vec<DeskOp>>>;
+
+fn with_desk(mode: Mode, private: bool) -> (Client<MemTransport>, Brain, Value, Ops) {
+    let (client_end, brain_end) = mem_pair();
+    let (backends, _) = fakes::backends(private.then_some(APP));
+    let mut cfg = ClientConfig::new("freefall-test/0.1");
+    cfg.mode = mode;
+    cfg.drive_consent = mode == Mode::Drive;
+    if private {
+        cfg.scope = CaptureScope::Private {
+            display: 1,
+            binding: APP,
+            name: "FixtureApp".into(),
+        };
+    }
+    let mut brain = Brain(brain_end);
+    brain.say("session.created", json!({"session": "s_1", "brain": "freefall/0.2"}));
+    let mut c = Client::new(cfg, client_end, backends);
+    let ops = Ops::default();
+    c.set_desk(Box::new(FakeDesk(ops.clone())));
+    c.start(Duration::from_secs(1)).unwrap();
+    let create = brain.expect("session.create");
+    (c, brain, create, ops)
+}
+
+#[test]
+fn drive_moves_windows_and_says_what_happened() {
+    let run = |line: &str, mode: &str| json!([{"cmd_id": "c1", "line": line, "frame_seq": 1, "mode": mode}]);
+    let (mut c, mut brain, create, ops) = with_desk(Mode::Drive, false);
+    assert!(create["capabilities"].as_array().unwrap().contains(&json!("desk")));
+    let r = command(&mut brain, &mut c, run("arrange \"Notepad, Photos\"", "drive"));
+    assert_eq!(
+        r[0]["observed"],
+        json!({"via": "window", "note": "2 windows are in place"})
+    );
+    let only = vec!["Notepad".to_string(), "Photos".to_string()];
+    assert_eq!(*ops.borrow(), [DeskOp::Arrange { only }]);
+    let r = command(&mut brain, &mut c, run("arrange undo", "drive"));
+    assert_eq!(r[0]["error"], json!("window_not_found: there is nothing to put back"));
+    let r = command(&mut brain, &mut c, run("screen main", "drive"));
+    assert_eq!(r[0]["observed"], json!({"via": "screen", "display": 1}));
+    let r = command(&mut brain, &mut c, run("screen laptop", "drive"));
+    assert!(r[0]["error"].as_str().unwrap().starts_with("window_not_found"));
+}
+
+#[test]
+fn windows_are_only_planned_in_dry_run_and_never_listed_or_moved_in_private_or_background() {
+    let run = |mode: &str| json!([{"cmd_id": "c1", "line": "arrange", "frame_seq": 1, "mode": mode}]);
+    let (mut c, mut brain, _, ops) = with_desk(Mode::DryRun, false);
+    let r = command(&mut brain, &mut c, run("dry-run"));
+    assert_eq!(r[0]["observed"], json!({"via": "dry-run", "planned": ["window"]}));
+    assert!(ops.borrow().is_empty());
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    assert_eq!(
+        brain.expect("media.frame.meta")["desktop"]["screens"][0]["name"],
+        "main"
+    );
+    for (mode, private) in [(Mode::Drive, true), (Mode::Background, true), (Mode::Background, false)] {
+        let (mut c, mut brain, create, ops) = with_desk(mode, private);
+        assert!(!create["capabilities"].as_array().unwrap().contains(&json!("desk")));
+        let r = command(&mut brain, &mut c, run(mode.as_str()));
+        assert_eq!(r[0]["ok"], json!(false), "{r:?}");
+        assert!(ops.borrow().is_empty());
+        if c.capture_once().unwrap() {
+            brain.expect("media");
+            assert_eq!(brain.expect("media.frame.meta").get("desktop"), None);
+        }
+    }
 }

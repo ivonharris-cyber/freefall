@@ -19,6 +19,7 @@ pub const KEY_NAMES: &[&str] = &[
     "ANTHROPIC_API_KEY",
     "GEMINI_API_KEY",
     "DEEPSEEK_API_KEY",
+    "MINIMAX_API_KEY",
     "AI_GATEWAY_API_KEY",
 ];
 

@@ -292,6 +292,8 @@ pub struct RunHooks {
     pub control: Option<Control>,
     /// Launches apps, folders and URLs for `open` lines in Drive mode.
     pub opener: Option<crate::session::Opener>,
+    /// Lists and moves windows (`window`, `arrange`, `screen` lines).
+    pub desk: Option<Box<dyn crate::desk::Desk>>,
 }
 
 impl RunHooks {
@@ -307,6 +309,7 @@ impl RunHooks {
             speaker: None,
             control: None,
             opener: None,
+            desk: None,
         }
     }
 }
@@ -405,6 +408,10 @@ pub fn run_with_ui(
     c.cfg.drive_consent = ui.drive_consent || a.drive_consent;
     let voice = ui.audio.is_some() && a.text.is_none();
     c.set_user_monitor(hooks.user_events);
+    // Before the session starts: it says so in its capabilities.
+    if let Some(desk) = hooks.desk.take() {
+        c.set_desk(desk);
+    }
     if let Some(o) = ui.observer {
         c.set_observer(o);
     }

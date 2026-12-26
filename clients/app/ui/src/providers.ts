@@ -1,7 +1,7 @@
 import type { Provider } from './types'
 
 // The order people see: the ones that need a key first.
-const ORDER = ['anthropic', 'openai', 'gemini', 'openrouter', 'deepseek', 'chatgpt', 'local', 'demo']
+const ORDER = ['anthropic', 'openai', 'gemini', 'openrouter', 'deepseek', 'minimax', 'chatgpt', 'local', 'demo']
 /** Providers with a few words beside their name (`provider.<id>.note`). */
 export const NOTED = ['openrouter', 'chatgpt', 'local', 'demo']
 

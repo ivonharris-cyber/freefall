@@ -10,8 +10,8 @@ import ModeMenu from './ModeMenu.vue'
 import ScopeMenu from './ScopeMenu.vue'
 
 // The one box: type or hold to talk, what Freefall may do, what it can see.
-// Hold to talk: the microphone opens on press and closes on release (the
-// backend does both); the global shortcut does the same where the OS allows it.
+// Tap or hold to talk: the microphone opens on press. A tap closes it after a
+// pause or on the next tap, a longer press on release (the backend does it all); the global shortcut does the same where the OS allows it.
 const props = defineProps<{
   api: Pick<Api, 'pttPress' | 'pttRelease' | 'listApps'>
   view: SettingsView

@@ -42,6 +42,7 @@ def test_a_status_is_a_verdict(status, expected):
         ("gemini", "https://generativelanguage.googleapis.com/v1beta/models", "x-goog-api-key", KEY),
         ("openrouter", "https://openrouter.ai/api/v1/key", "authorization", f"Bearer {KEY}"),
         ("deepseek", "https://api.deepseek.com/models", "authorization", f"Bearer {KEY}"),
+        ("minimax", "https://api.minimax.io/v1/models", "authorization", f"Bearer {KEY}"),
     ],
 )
 def test_each_key_goes_only_to_its_own_company_in_a_header(vendor, url, header, value):

@@ -68,6 +68,14 @@ pub const PROVIDERS: &[Provider] = &[
         key_page: Some("https://platform.deepseek.com/api_keys"),
     },
     Provider {
+        id: "minimax",
+        name: "MiniMax",
+        vendor: "minimax",
+        key_account: Some("MINIMAX_API_KEY"),
+        default_model: "MiniMax-M3",
+        key_page: Some("https://platform.minimax.io/user-center/basic-information/interface-key"),
+    },
+    Provider {
         id: "local",
         name: "Local",
         vendor: "ollama",
@@ -147,6 +155,7 @@ mod tests {
             spec("openrouter", " google/gemini-3.1-flash-lite ").unwrap(),
             "openrouter:google/gemini-3.1-flash-lite"
         );
+        assert_eq!(spec("minimax", "").unwrap(), "minimax:MiniMax-M3");
         assert_eq!(spec("demo", "").unwrap(), "fake:demo");
         assert_eq!(spec("local", "qwen2.5vl:7b").unwrap(), "ollama:qwen2.5vl:7b");
     }
